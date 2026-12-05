@@ -28,6 +28,9 @@ jobs:
           xcodebuild -version
           brew install xcodegen
           xcodegen --version
+          python3 -m venv "$RUNNER_TEMP/shell-venv"
+          "$RUNNER_TEMP/shell-venv/bin/python" -m pip install --disable-pip-version-check fonttools
+          export FONT_PY="$RUNNER_TEMP/shell-venv/bin/python"
           bash shell-source/dm/ios/tools/shell_build.sh
       - name: Confirm artifact is game-free
         run: |
