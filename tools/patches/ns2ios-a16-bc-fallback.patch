@@ -28,7 +28,7 @@ index 43bdaf8..bbc2ff3 100644
 +#include "../tex/bc2astc_msl.h"   // nvn_bca_msl: the Metal source of the BC → ASTC transcoder kernel
 @@ -228 +235 @@ static int g_vbuf_cache = 1;   // DM_NVN_VBUF_CACHE=0 restores the uncached path
 -static uint64_t g_vt_addr[31]; static uint32_t g_vt_stride[31], g_vt_valid, g_vt_stride_valid;
-+static uint64_t g_vt_addr[31]; static uint32_t g_vt_valid;
++static uint64_t g_vt_addr[31]; static uint32_t g_vt_valid, g_vt_stride_valid;
 @@ -540,3 +546,0 @@ enum { RS_SITES = 16 }; static struct { int line; uint64_t n, bytes; } g_rs_site
 -// Bytes an allocation adds to residency breakdowns: a texture made over a buffer (a linear or buffer texture over its pool's buffer) shares that buffer's memory,
 -// which MTLResidencySet counts once, though each texture's allocatedSize reports the whole buffer (Ocarina of Time's 31-64 linear targets over one 8 MB pool read 248-512 MB).
