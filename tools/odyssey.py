@@ -12,13 +12,13 @@ import shutil
 import subprocess
 import sys
 
-from odyssey_assets import TITLE, outside_repo, prepare_assets, verify_extraction
+from odyssey_assets import BUILDS, TITLE, outside_repo, prepare_assets, verify_extraction
 import odyssey_displays
 
 REPO = Path(__file__).resolve().parents[1]
 
 
-def make_profile(work: Path, preset: str, cloud: str, framegen: bool) -> Path:
+def make_profile(work: Path, preset: str, cloud: str, framegen: bool, version: str = '1.4.1') -> Path:
     """Create a local profile while preserving the pinned shader metadata."""
     source = REPO / 'dm/games' / TITLE
     target = work / 'profiles' / TITLE
@@ -30,6 +30,9 @@ def make_profile(work: Path, preset: str, cloud: str, framegen: bool) -> Path:
     aspect = odyssey_displays.resolve(preset).ratio
     text = re.sub(r'^display_aspect\t.*$', f'display_aspect\t{aspect}', text, flags=re.M)
     text = re.sub(r'^frame_generation\t.*$', 'frame_generation\t' + ('2x' if framegen else 'off'), text, flags=re.M)
+    build = BUILDS[version]['version']
+    text = re.sub(r'^package\t.*$', f'package\t{build}', text, flags=re.M)
+    text = re.sub(r'^shader_versions\t.*$', f'shader_versions\t{build}', text, flags=re.M)
     text = re.sub(r'^cloud_container\t.*\n?', '', text, flags=re.M)
     if cloud:
         if not re.fullmatch(r'iCloud\.[A-Za-z0-9][A-Za-z0-9.-]+', cloud):
@@ -75,7 +78,9 @@ def parse_args(argv=None):
     parser.add_argument('--list-presets', nargs=0, action=ListPresets, help='print every display preset and iPhone/iPad model, then exit')
     inputs = parser.add_mutually_exclusive_group(required=True)
     inputs.add_argument('--nsp-dir', type=Path, help='folder with base-game NSP or XCI and update 1.4.1 NSP')
-    inputs.add_argument('--extracted-dir', type=Path, help='already merged 1.4.1 folder containing ExeFS and RomFS')
+    inputs.add_argument('--extracted-dir', type=Path, help='already merged exact supported-build folder containing ExeFS and RomFS')
+    parser.add_argument('--version', choices=('auto', '1.0.0', '1.4.1'), default='auto',
+                        help='exact game version; auto selects base-only 1.0.0 or the supplied 1.4.1 update, then verifies module hashes')
     parser.add_argument('--keys', type=Path, help='your prod.keys; required with --nsp-dir')
     parser.add_argument('--preset', type=preset_name, default='ipad',
                         help='ipad/duo=4:3 preparation with live narrow display; iphone=239:110 (17 Pro Max); '
@@ -109,13 +114,23 @@ def main(argv=None) -> int:
     output = outside_repo(args.output or work / f'SuperMarioOdyssey-{args.preset}-unsigned.ipa', REPO)
     if args.keys:
         outside_repo(args.keys, REPO)
+    if args.extracted_dir:
+        detected_version = verify_extraction(source, None if args.version == 'auto' else args.version)
+    else:
+        # This only selects the intended package row. The extractor's exact
+        # module-ID gate still decides whether the input really is that build.
+        has_update_nsp = any(p.is_file() and p.stat().st_size and p.suffix.lower() == '.nsp'
+                             for p in source.iterdir())
+        detected_version = ('1.4.1' if has_update_nsp else '1.0.0') if args.version == 'auto' else args.version
     work.mkdir(parents=True, exist_ok=True)
     output.parent.mkdir(parents=True, exist_ok=True)
     check_tools()
-    profiles = make_profile(work, args.preset, args.cloud_container, args.frame_generation == 'on')
+    profiles = make_profile(work, args.preset, args.cloud_container, args.frame_generation == 'on', detected_version)
     env = dict(os.environ, DM_GAMES_DIR=str(profiles), DM_GAMES_FIRST='1', GAME=TITLE,
-               DM_BUNDLE_ID=args.bundle_id, DM_DISPLAY_NAME='Super Mario Odyssey', DM_APP_VERSION='1.4.1',
-               DM_SHOW_FPS='1' if args.show_fps else '0', ODYSSEY_PRESET=args.preset, ODYSSEY_CLOUD_CONTAINER=args.cloud_container)
+               DM_BUNDLE_ID=args.bundle_id, DM_DISPLAY_NAME='Super Mario Odyssey', DM_APP_VERSION=detected_version,
+               DM_SHOW_FPS='1' if args.show_fps else '0',
+               ODYSSEY_PRESET=args.preset if detected_version == '1.4.1' else '',
+               ODYSSEY_CLOUD_CONTAINER=args.cloud_container)
     with (REPO / '.odyssey-build.lock').open('w') as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -123,12 +138,12 @@ def main(argv=None) -> int:
             raise ValueError('Another build is using this checkout; wait for it to finish.') from error
         if args.nsp_dir:
             command = [sys.executable, str(REPO / 'scripts/build_ipa_from_nsp.py'), str(source), '-k', str(args.keys.resolve()),
-                       '-p', 'v393216', '--bundle-id', args.bundle_id, '--out', str(output)]
+                       '-p', BUILDS[detected_version]['version'], '--bundle-id', args.bundle_id, '--out', str(output)]
             if args.show_fps:
                 command.append('--show-fps')
             subprocess.run(command, env=env, check=True)
         else:
-            verify_extraction(source)
+            verify_extraction(source, detected_version)
             rewritten = outside_repo(args.rewritten, REPO) if args.rewritten else work / 'rewritten'
             if not args.rewritten:
                 for module in ('main', 'subsdk0', 'sdk'):

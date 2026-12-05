@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""Register Odyssey's exact v0 build in a pinned local ns2ios-shell checkout."""
+from pathlib import Path
+import re
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+TID = '0100000000010000'
+BUILD = 'build\tv0\t1.0.0\tmain=3ca12dfaaf9c82da064d1698df79cda1\tsubsdk0=798c30e126697f2222cf843f78f5c140\tsdk=ae34e75d02925f4417b24499ad80c394'
+
+
+def prepare(checkout: Path) -> Path:
+    checkout = checkout.expanduser().resolve()
+    packer = checkout / 'scripts/nxn_pack.py'
+    profile = checkout / 'dm/games' / TID / 'game.tsv'
+    if not packer.is_file() or not profile.is_file():
+        raise ValueError(f'{checkout} is not a complete ns2ios-shell checkout')
+    text = profile.read_text()
+    rows = [line for line in text.splitlines() if line.startswith('build\tv0\t')]
+    if rows and rows != [BUILD]:
+        raise ValueError('ns2ios-shell already registers a different v0 identity; refusing to replace it')
+    if not rows:
+        text = re.sub(r'^(#.*\n)*', lambda m: m.group(0) + BUILD + '\n', text, count=1)
+    text = re.sub(r'^package\t.*$', 'package\tv0', text, flags=re.M)
+    text = re.sub(r'^shader_versions\t.*$', 'shader_versions\tv0', text, flags=re.M)
+    profile.write_text(text)
+    # Pipeline manifests are extracted from shader captures and are build-specific.
+    # The 1.4.1 public profile's compressed manifest must not leak into a v0 build.
+    for name in ('pso_manifest.tsv', 'pso_manifest.tsv.gz'):
+        (profile.parent / name).unlink(missing_ok=True)
+    return profile
+
+
+if __name__ == '__main__':
+    if len(sys.argv) != 2:
+        raise SystemExit('usage: prepare_ns2ios_profile.py /path/to/pinned/ns2ios-shell')
+    try:
+        print(prepare(Path(sys.argv[1])))
+    except (OSError, ValueError) as error:
+        raise SystemExit(f'profile preparation stopped: {error}')

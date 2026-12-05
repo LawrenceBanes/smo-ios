@@ -7,7 +7,10 @@ from pathlib import Path
 import subprocess
 
 EXPECTED_COMMIT = 'de7abe77c390d177e8052594d9f2bef29b902637'
-PATCH = Path(__file__).with_name('patches') / 'ns2ios-xci-update-pair.patch'
+PATCHES = [
+    Path(__file__).with_name('patches') / 'ns2ios-xci-update-pair.patch',
+    Path(__file__).with_name('patches') / 'ns2ios-linux-python.patch',
+]
 
 
 def git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -24,16 +27,18 @@ def main() -> int:
     commit = git(root, 'rev-parse', 'HEAD')
     if commit.returncode or commit.stdout.strip() != EXPECTED_COMMIT:
         parser.error(f'expected ns2ios-shell {EXPECTED_COMMIT}; got {commit.stdout.strip() or "unknown"}')
-    dirty = git(root, 'status', '--porcelain', '--', 'scripts/nxn_pack.py')
+    dirty = git(root, 'status', '--porcelain', '--', 'scripts/nxn_pack.py', 'dm/gfx/tools/dmsh_build.py')
     if dirty.returncode or dirty.stdout.strip():
         parser.error('scripts/nxn_pack.py has local changes; preserve them and apply the patch in a clean checkout')
-    check = git(root, 'apply', '--check', str(PATCH))
-    if check.returncode:
-        parser.error('the pinned packer no longer matches this patch: ' + check.stderr.strip())
-    applied = git(root, 'apply', str(PATCH))
-    if applied.returncode:
-        parser.error('could not apply patch: ' + applied.stderr.strip())
-    print(f'Applied XCI + update extraction fix to ns2ios-shell {EXPECTED_COMMIT}.')
+    for patch in PATCHES:
+        check = git(root, 'apply', '--check', str(patch))
+        if check.returncode:
+            parser.error(f'{patch.name}: the pinned packer no longer matches this patch: {check.stderr.strip()}')
+    for patch in PATCHES:
+        applied = git(root, 'apply', str(patch))
+        if applied.returncode:
+            parser.error(f'{patch.name}: could not apply patch: {applied.stderr.strip()}')
+    print(f'Applied the reviewed extraction and Linux Python fixes to ns2ios-shell {EXPECTED_COMMIT}.')
     return 0
 
 

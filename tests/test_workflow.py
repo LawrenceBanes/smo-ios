@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 from odyssey import make_profile, parse_args
 from odyssey_assets import outside_repo, verify_extraction
+from prepare_ns2ios_profile import prepare as prepare_shell_profile
 from sign_install import MEMORY, CLOUD_ENV, CLOUD_IDS, check_ipa, validate_profile
 from audit_repo import inspect_entry, TOOL_PREFIX
 
@@ -38,6 +39,41 @@ class WorkflowTests(unittest.TestCase):
                 header = game.header(game.Game(path))
                 self.assertIn('#define DM_GAME_CLOUD_CONTAINER "iCloud.com.example.odyssey"', header)
                 self.assertIn('#define DM_GAME_FRAME_GENERATION 0', header)
+
+    def test_exact_version_profiles_are_separate(self):
+        spec = importlib.util.spec_from_file_location('game', ROOT / 'dm/games/game.py')
+        game = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(game)
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            one = make_profile(root / 'v1', 'iphone-14-pro-max', '', False, '1.0.0')
+            fourteen = make_profile(root / 'v141', 'iphone-14-pro-max', '', False, '1.4.1')
+            p100 = game.Game(one / '0100000000010000')
+            p141 = game.Game(fourteen / '0100000000010000')
+            self.assertEqual(p100.get('package'), 'v0')
+            self.assertEqual(p100.get('shader_versions'), 'v0')
+            self.assertEqual(p100.get('display_aspect'), '466:215')
+            self.assertEqual(p141.get('package'), 'v393216')
+            self.assertEqual(p141.get('shader_versions'), 'v393216')
+            self.assertEqual(p141.get('display_aspect'), '466:215')
+            self.assertEqual(parse_args(['--nsp-dir', '/private/base', '--version', '1.0.0']).version, '1.0.0')
+
+    def test_shell_profile_pins_v0_without_replacing_other_metadata(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            profile = root / 'dm/games/0100000000010000/game.tsv'
+            profile.parent.mkdir(parents=True)
+            (root / 'scripts').mkdir()
+            (root / 'scripts/nxn_pack.py').touch()
+            (profile.parent / 'pso_manifest.tsv.gz').write_bytes(b'fake 1.4.1 cache')
+            profile.write_text('# pinned profile\npackage\tv393216\nshader_versions\tv393216\nname\tOdyssey\n')
+            prepare_shell_profile(root)
+            data = profile.read_text()
+            self.assertIn('build\tv0\t1.0.0\tmain=3ca12dfa', data)
+            self.assertIn('package\tv0\n', data)
+            self.assertIn('shader_versions\tv0\n', data)
+            self.assertIn('name\tOdyssey', data)
+            self.assertFalse((profile.parent / 'pso_manifest.tsv.gz').exists())
 
     def test_repository_and_symlinked_inputs_rejected(self):
         with self.assertRaises(ValueError):

@@ -340,13 +340,42 @@ void loader_hash_log(void) {
 // and they are vm_remap'ed back at their original relative positions: code pages with copy=FALSE (sharing the same signed pages with __TEXT, r-x), W with copy=TRUE (copy-on-write, paged only when used).
 // The run-time layout is byte-identical to the original image. Remapping signed pages to a new address and then executing them on iOS is exactly what libffi's trampoline table (FFI_EXEC_TRAMPOLINE_TABLE) does
 #include <mach/mach.h>
+#ifdef DM_SHELL
+#include <dlfcn.h>
+#include <mach-o/dyld.h>
+// The game code is sealed into an embedded Guest.framework before app
+// signing. Load that signed image and resolve its Mach-O header through dyld;
+// never accept an executable path from Documents or an environment variable.
+static const struct mach_header_64 *shell_image_header(void) {
+    static const struct mach_header_64 *mh;
+    if (mh) return mh;
+    char path[4096]; uint32_t n = sizeof path;
+    if (_NSGetExecutablePath(path, &n)) die("cannot get app executable path for Guest.framework");
+    char *slash = strrchr(path, '/');
+    if (!slash || (size_t)(slash - path) + sizeof "/Frameworks/Guest.framework/Guest" > sizeof path)
+        die("unexpected app executable path for Guest.framework");
+    strcpy(slash, "/Frameworks/Guest.framework/Guest");
+    if (!dlopen(path, RTLD_NOW)) die("dlopen of embedded Guest.framework failed: %s", dlerror());
+    const char *tail = strstr(path, "/Frameworks/Guest.framework/Guest");
+    if (!tail) die("cannot identify embedded Guest.framework path");
+    for (uint32_t i = 0; i < _dyld_image_count(); i++) {
+        const char *name = _dyld_get_image_name(i);
+        if (name && strstr(name, tail)) mh = (const struct mach_header_64 *)_dyld_get_image_header(i);
+    }
+    if (!mh) die("Guest.framework loaded but its Mach-O header was not found");
+    LOG("loader: signed guest images from %s", path);
+    return mh;
+}
+#define IMAGE_MH (shell_image_header())
+#else
+#define IMAGE_MH (&_mh_execute_header)
+#endif
 static void remap_at(module_t *m, vm_address_t to, const void *from, unsigned long size, boolean_t copy, vm_prot_t need) {
     vm_address_t a = to; vm_prot_t cur = 0, max = 0;
     kern_return_t kr = vm_remap(mach_task_self(), &a, size, 0, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE, mach_task_self(), (vm_address_t)from, copy, &cur, &max, VM_INHERIT_NONE);
     if (kr != KERN_SUCCESS || a != to) die("%s vm_remap %p → %#lx (%#lx bytes) failed: %d", m->name, from, (unsigned long)to, size, kr);
     if ((cur & need) != need) die("%s permissions after vm_remap %#x, missing %#x", m->name, cur, need);
 }
-#define IMAGE_MH (&_mh_execute_header)
 static void map_image(module_t *m, const char *dir) {
     (void)dir;
     char sx0[17], sx1[17], dm[17]; snprintf(sx0, sizeof sx0, "__dm%sx0", m->name); snprintf(sx1, sizeof sx1, "__dm%sx1", m->name); snprintf(dm, sizeof dm, "__DM%sW", m->name);

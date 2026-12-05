@@ -102,12 +102,22 @@ static void host_preload(int argc, char **argv) {
     if (g_flag.bootprof) LOG("① breakdown (after loading): probes / keys %.1f ms, stub report %.1f ms", (tb - ta) / 1e6, (now_ns() - tb) / 1e6);
     { void loader_hash_log(void); loader_hash_log(); }   // DM_LOADHASH=1: address-independent hash of the load result (loader.c)
     { void dm_ue_malloc_install(void); dm_ue_malloc_install(); }   // Unreal's allocator on a host malloc zone, for the builds whose constructor call is cut (hle_uemalloc.c)
-    { void dm_odyssey_feedback_install(void); dm_odyssey_feedback_install(); }   // Exact-build, read-only action observation through a checked data vtable slot
-    { void dm_odyssey_local_feedback_install(void); dm_odyssey_local_feedback_install(); } // Separately guarded local-device cues
-    { void dm_odyssey_display_install(void); dm_odyssey_display_install(); } // Paired camera/HUD, guarded 4:3 default.
-    { void dm_odyssey_display_hud_install(void); dm_odyssey_display_hud_install(); }
-    { void dm_odyssey_camera_install(void); dm_odyssey_camera_install(); } // Touch swipes turn the follow camera directly.
-    { void dm_odyssey_ui_install(void); dm_odyssey_ui_install(); } // Tapped menu rows are chosen by the menu's own nerve.
+    if (!strcmp(DM_GAME_ID, "0100000000010000")) {
+        // These optional hooks were verified against 1.4.1 only. Keep the
+        // implementations available, but never even attempt installation on
+        // 1.0.0 until its sites and data layouts have independent guards.
+        if (!strcmp(dm_main_build(), "b424be150a8e7d78701cbe7a439d9ebf")) {
+            { void dm_odyssey_feedback_install(void); dm_odyssey_feedback_install(); }
+            { void dm_odyssey_local_feedback_install(void); dm_odyssey_local_feedback_install(); }
+            { void dm_odyssey_display_install(void); dm_odyssey_display_install(); }
+            { void dm_odyssey_display_hud_install(void); dm_odyssey_display_hud_install(); }
+            { void dm_odyssey_camera_install(void); dm_odyssey_camera_install(); }
+            { void dm_odyssey_ui_install(void); dm_odyssey_ui_install(); }
+        } else {
+            LOG("Odyssey optional 1.4.1 camera, haptic, HUD, and menu hooks disabled for main build %s",
+                dm_main_build()[0] ? dm_main_build() : "unknown");
+        }
+    }
 }
 static struct { int argc; char **argv; pthread_t th; _Atomic int started; } g_pre;
 static void *preload_thread(void *a) { (void)a; host_preload(g_pre.argc, g_pre.argv); return NULL; }

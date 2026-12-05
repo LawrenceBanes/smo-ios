@@ -1,0 +1,50 @@
+name: Game-free iOS shell
+on:
+  workflow_dispatch:
+  push:
+    branches: [ns2ios-integration]
+    paths:
+      - '.github/workflows/game-free-shell.yml'
+      - 'docs/NS2IOS_SHELL_INTEGRATION.md'
+permissions:
+  contents: read
+  actions: write
+jobs:
+  shell:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Fetch the pinned, game-free shell source
+        run: |
+          git clone https://github.com/xinerqu/ns2ios-shell.git shell-source
+          git -C shell-source checkout --detach de7abe77c390d177e8052594d9f2bef29b902637
+          test "$(git -C shell-source rev-parse HEAD)" = de7abe77c390d177e8052594d9f2bef29b902637
+      - name: Build unsigned shell with Xcode 27
+        env:
+          DM_ROOT: ${{ runner.temp }}/smo-shell
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          xcodebuild -version
+          xcodegen --version
+          bash shell-source/dm/ios/tools/shell_build.sh
+      - name: Confirm artifact is game-free
+        run: |
+          shell_zip="$RUNNER_TEMP/smo-shell/build/shell/nxnative-shell-build-input.zip"
+          test -s "$shell_zip"
+          python3 - "$shell_zip" <<'PY'
+          import sys, zipfile
+          z = zipfile.ZipFile(sys.argv[1])
+          names = z.namelist()
+          assert sum(n.startswith('Payload/') and n.endswith('.app/Info.plist') for n in names) == 1
+          forbidden = ('/romfs', '/aoc/', '/msl/', '/Frameworks/Guest.framework/', '/Frameworks/DmGame')
+          assert not [n for n in names if any(x in n for x in forbidden)]
+          assert not [n for n in names if n.lower().endswith(('.nsp', '.xci', '.nca', '.ns0', '.ns1'))]
+          print('Verified one unsigned app shell with no game payload or guest framework.')
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: game-free-odyssey-shell-${{ github.sha }}
+          path: ${{ runner.temp }}/smo-shell/build/shell/nxnative-shell-build-input.zip
+          if-no-files-found: error
+          retention-days: 14

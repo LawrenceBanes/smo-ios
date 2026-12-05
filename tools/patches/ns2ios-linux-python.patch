@@ -1,0 +1,37 @@
+diff --git a/scripts/nxn_pack.py b/scripts/nxn_pack.py
+index 1e4c791..5d38ffe 100644
+--- a/scripts/nxn_pack.py
++++ b/scripts/nxn_pack.py
+@@ -2323,6 +2323,11 @@ def step_translate(pkg, work, xlate, iosout, tid, force=False, identity=None, la
+         fpy = translate_python(Path(xlate).parent)
+         if fpy: say('translating with the free-threaded interpreter (%s): the GIL is off, so the pool runs on %d threads at once'
+                     % (Path(fpy).parent.name, XLATE_JOBS))
++        translate_env = dict(os.environ, IOSOUT=iosout, XLATE=xlate, WORK=work, J=str(XLATE_JOBS),
++                            DMSH_TARGETS='ios', DM_GAME=tid)
++        # PYTHON_GIL=0 is valid only for the free-threaded Python selected above.
++        # CPython's regular builds reject it at startup (Python 3.12/3.13).
++        if fpy: translate_env['PYTHON_GIL'] = '0'
+         run([fpy or PY, nometal, GFX / 'dmsh_build.py', pkg, work / 'shader' / 'cache'],
+@@ -2332,8 +2337,7 @@ def step_translate(pkg, work, xlate, iosout, tid, force=False, identity=None, la
+             # comment calls that about half of the Metal work. Measured on Tears of the Kingdom: 17 034 ios vs 17 049 mac entries.
+             # dict(os.environ, ...): the child needs PATH (upstream's chain now spawns xcrun/metal by name, and the smoke
+             # pack on Windows died with WinError 2 because this was a bare dict) as well as SYSTEMROOT.
+-            env=dict(os.environ, IOSOUT=iosout, XLATE=xlate, WORK=work, J=str(XLATE_JOBS), DMSH_TARGETS='ios',
+-                 DM_GAME=tid, PYTHON_GIL='0'),
++            env=translate_env,
+             log=work / 'logs' / 'shaders.log', what='translating shaders to Metal source')
+diff --git a/dm/gfx/tools/dmsh_build.py b/dm/gfx/tools/dmsh_build.py
+index 1c6397a..b8daa44 100644
+--- a/dm/gfx/tools/dmsh_build.py
++++ b/dm/gfx/tools/dmsh_build.py
+@@ -193,7 +193,12 @@ def commit(key='', names=None):
+                 if n.startswith('.') or '.tmp' in n or not os.path.isfile(p): continue
+                 STORE.put_file(f'{STAGE}/{label}/{n}', p); staged.append(p)
+     if not STORE.full:
+-        for p in staged: os.unlink(p)
++        # Different finish workers can stage the same shared output path. The
++        # cache transaction stores its bytes first; a peer may unlink the file
++        # after that transaction and before this worker reaches its own unlink.
++        for p in staged:
++            try: os.unlink(p)
++            except FileNotFoundError: pass

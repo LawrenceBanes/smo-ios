@@ -14,11 +14,37 @@ import prepare_odyssey_glyphs as glyphs
 import prepare_odyssey_phone as phone
 
 TITLE = '0100000000010000'
-MODULES = {
-    'main': pad.MAIN_SHA256,
-    'subsdk0': 'd22d98656a19be240b554e7db8d69126d6427232521238d665aec3509087f2cf',
-    'sdk': '754cf4b581d749fbe3d457cf66497b141ef994cf592d247919d64a37dcc30d27',
+BUILDS = {
+    '1.0.0': {
+        'version': 'v0',
+        'display_version': '1.0.0',
+        'build_ids': {
+            'main': '3ca12dfaaf9c82da064d1698df79cda1',
+            'subsdk0': '798c30e126697f2222cf843f78f5c140',
+            'sdk': 'ae34e75d02925f4417b24499ad80c394',
+        },
+        'modules': {
+            'main': 'e21692d90f8fd2def2d2d22d983d62ac81df3b8b3c762d1f2dca9d9ab7b3053a',
+            'subsdk0': 'f9f05fa500561893e2133b9de8131776126f78e1d5c2c542e7d594046b844e3e',
+            'sdk': '3997a78d8c907cab470bd7fd793d1d806c7fec44239b73a456e545597808b81e',
+        },
+    },
+    '1.4.1': {
+        'version': 'v393216',
+        'display_version': '1.4.1',
+        'build_ids': {
+            'main': 'b424be150a8e7d78701cbe7a439d9ebf',
+            'subsdk0': '93ff8252d975adf07230cb86c83301c5',
+            'sdk': 'fcf93a41b08c5193a1410d262602dc62',
+        },
+        'modules': {
+            'main': pad.MAIN_SHA256,
+            'subsdk0': 'd22d98656a19be240b554e7db8d69126d6427232521238d665aec3509087f2cf',
+            'sdk': '754cf4b581d749fbe3d457cf66497b141ef994cf592d247919d64a37dcc30d27',
+        },
+    },
 }
+MODULES = BUILDS['1.4.1']['modules']
 REWRITTEN = {
     'main': '603de27b25992502efa3d5d32fdb8789a68c00b621072fd711d601fe9a841072',
     'subsdk0': 'bc8cdf523557dce3789f2ba890998bf825e7ff102ea91fb1fd76d0f0f7c5db43',
@@ -34,15 +60,33 @@ def outside_repo(path: Path, repo: Path) -> Path:
     return path
 
 
-def verify_extraction(extracted: Path) -> None:
-    """Accept only the three original 1.4.1 NSOs used by this port."""
-    for name, expected in MODULES.items():
-        path = extracted / 'ExeFS' / name
-        if not path.is_file() or pad.sha(path.read_bytes()) != expected:
-            raise ValueError(f'{name}: this port requires the original Odyssey 1.4.1 module; see docs/INPUTS.md.')
+def identify_build(extracted: Path) -> str:
+    """Identify only a full exact module set; a main-only match is never sufficient."""
+    for version, profile in BUILDS.items():
+        matched = True
+        for name, expected in profile['modules'].items():
+            path = extracted / 'ExeFS' / name
+            if not path.is_file():
+                matched = False
+                break
+            data = path.read_bytes()
+            if pad.sha(data) != expected or data[0x40:0x50].hex() != profile['build_ids'][name]:
+                matched = False
+                break
+        if matched:
+            return version
+    raise ValueError('ExeFS modules do not match the exact Odyssey 1.0.0 or 1.4.1 profile; unknown builds are rejected.')
+
+
+def verify_extraction(extracted: Path, version: str | None = None) -> str:
+    """Verify every executable module and the expected RomFS tree for a supported version."""
+    detected = identify_build(extracted)
+    if version and version != detected:
+        raise ValueError(f'input is Odyssey {detected}, not the requested {version}; refusing a mixed-version build.')
     for group in ('LayoutData', 'LocalizedData'):
         if not (extracted / 'RomFS' / group).is_dir():
             raise ValueError(f'Missing RomFS/{group}')
+    return detected
 
 
 def prepare_assets(repo: Path, extracted: Path, rewritten: Path, output: Path, preset: str) -> dict:
@@ -56,7 +100,30 @@ def prepare_assets(repo: Path, extracted: Path, rewritten: Path, output: Path, p
             raise ValueError('Display output cannot contain an input directory')
     if extracted / 'RomFS' == output or extracted / 'RomFS' in output.parents or rewritten in output.parents:
         raise ValueError('Display output must be separate from RomFS and rewritten inputs')
-    verify_extraction(extracted)
+    version = verify_extraction(extracted)
+    if version == '1.0.0':
+        # First-boot profile: keep the original 16:9 RomFS and avoid every
+        # 1.4.1-specific camera, HUD, menu, balloon, and glyph transformation.
+        output.parent.mkdir(parents=True, exist_ok=True)
+        if output.exists():
+            if not (output / '.odyssey-display-output').is_file():
+                raise ValueError(f'Refusing to replace an unmanaged folder: {output}')
+            shutil.rmtree(output)
+        stage = Path(tempfile.mkdtemp(prefix=output.name + '.partial-', dir=output.parent))
+        try:
+            (stage / '.odyssey-display-output').touch()
+            shutil.copytree(extracted / 'RomFS', stage / 'RomFS')
+            record = {'game': 'Super Mario Odyssey', 'version': version,
+                      'main_build_id': BUILDS[version]['build_ids']['main'],
+                      'modules_sha256': BUILDS[version]['modules'],
+                      'display_aspect': '16:9', 'optional_odyssey_hooks': 'disabled unless exact 1.4.1 guards match',
+                      'romfs': str(output / 'RomFS')}
+            (stage / 'receipt.json').write_text(json.dumps(record, indent=2) + '\n')
+            stage.rename(output)
+            return {'patched': rewritten, 'romfs': output / 'RomFS', 'receipt': output / 'receipt.json'}
+        except BaseException:
+            shutil.rmtree(stage, ignore_errors=True)
+            raise
     for name, expected in REWRITTEN.items():
         if pad.sha((rewritten / (name + '.patched.bin')).read_bytes()) != expected:
             raise ValueError(f'{name}: rewritten module is stale or differs from the verified port. Omit --rewritten to regenerate it.')

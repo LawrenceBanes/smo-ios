@@ -1,4 +1,4 @@
-# Super Mario Odyssey (Nintendo EPD's sead / agl engine, NintendoWare G3d / Ui2d / Vfx, SDK 7.3.2), update 1.4.1.
+# Super Mario Odyssey (Nintendo EPD's sead / agl engine, NintendoWare G3d / Ui2d / Vfx, SDK 7.3.2).
 # Started from the NSP script's provisional profile; values marked "Mario's" are not measured for this game yet
 
 # ---- Identity ----
@@ -18,6 +18,7 @@ frame_generation	2x
 cloud_required_files	Common.bin File1.bin
 
 # ---- Versions ----
+build	v0	1.0.0	main=3ca12dfaaf9c82da064d1698df79cda1	subsdk0=798c30e126697f2222cf843f78f5c140	sdk=ae34e75d02925f4417b24499ad80c394
 build	v393216	1.4.1	main=b424be150a8e7d78701cbe7a439d9ebf	subsdk0=93ff8252d975adf07230cb86c83301c5	sdk=fcf93a41b08c5193a1410d262602dc62
 package	v393216
 shader_versions	v393216
