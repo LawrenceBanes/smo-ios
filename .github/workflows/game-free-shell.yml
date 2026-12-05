@@ -6,6 +6,9 @@ on:
     paths:
       - '.github/workflows/game-free-shell.yml'
       - 'docs/NS2IOS_SHELL_INTEGRATION.md'
+      - 'docs/A16_TEXTURE_FALLBACK.md'
+      - 'tools/patches/ns2ios-a16-bc-fallback.patch'
+      - 'tools/tests/run_a16_texture_regressions.sh'
 permissions:
   contents: read
   actions: write
@@ -20,6 +23,11 @@ jobs:
           git clone https://github.com/xinerqu/ns2ios-shell.git shell-source
           git -C shell-source checkout --detach de7abe77c390d177e8052594d9f2bef29b902637
           test "$(git -C shell-source rev-parse HEAD)" = de7abe77c390d177e8052594d9f2bef29b902637
+      - name: Apply pinned A16 texture fallback and run regressions
+        run: |
+          git -C shell-source apply --unidiff-zero --check "$GITHUB_WORKSPACE/tools/patches/ns2ios-a16-bc-fallback.patch"
+          git -C shell-source apply --unidiff-zero "$GITHUB_WORKSPACE/tools/patches/ns2ios-a16-bc-fallback.patch"
+          bash "$GITHUB_WORKSPACE/tools/tests/run_a16_texture_regressions.sh" shell-source
       - name: Build unsigned shell with Xcode 27
         env:
           DM_ROOT: ${{ runner.temp }}/smo-shell

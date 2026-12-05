@@ -31,3 +31,11 @@ This is an experimental first-boot candidate, not a claim that Odyssey reaches g
 - SMO-Exlaunch-Base at `ae14c71c0b2be6687518e5492c4195328f43c553` is GPL-2.0 Switch mod-loader context. It does not establish compatibility with the iOS rewrite or runtime; no source was copied.
 
 The module IDs do not prove gameplay, full import coverage, or mod compatibility. Binary-only mods are a future packaging-time path: RomFS overlays and compiled ExeFS modules must be validated against the selected exact version and embedded in the signed app before installation. Runtime execution of unsigned files from Documents is not supported.
+
+## Mission 06 A16 texture path
+
+The Mission 05 A16 launch refusal was in the pinned game-free shell, before guest execution. Mission 06 adds the MIT-licensed `no-bc` runtime fallback from `mianmuhammadse/nxnative` commit `8791cb97ff2770ad2aca08d4df707248b44feb4b` to the shell patch. The public Xcode 27 workflow applies it only after verifying shell commit `de7abe77c390d177e8052594d9f2bef29b902637`.
+
+The base-only 1.0.0 RomFS scan found BC1, BC3, BC4, BC5, and BC7. BC1/3 use ASTC4x4 transcode on upload, BC4/5 use the no-BC decode path, and BC7 can use CPU decompression. The existing app settings, Guest.framework loader, shell shader chain, exact 1.0.0 profile, and external RomFS identity are preserved. The original RomFS and shader inputs are not converted, so the Mission05 `RomFS.img`, shader image, and matching `romfs.id` remain the inputs; no bulk asset transfer is required.
+
+Linux validation passed 50 synthetic BC decode checks and 504 CPU ASTC core checks. The shell patch applies to the pinned shell source and the repository audit passed. `python3 tools/check.py` ran 71 tests with 11 platform skips; the Python tests passed, while its command exits nonzero on Linux because the remaining native source checks require Apple Silicon macOS. GPU Metal tests, Xcode 27 compilation, IPA assembly, and physical-device verification remain pending until the workflow and private packaging complete.
