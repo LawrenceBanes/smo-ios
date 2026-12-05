@@ -1516,9 +1516,6 @@ diff --git a/dm/gfx/nvn/nvn_obj.h b/dm/gfx/nvn/nvn_obj.h
 index eade2e7..f8c3d24 100644
 --- a/dm/gfx/nvn/nvn_obj.h
 +++ b/dm/gfx/nvn/nvn_obj.h
-@@ -79 +79 @@ FITS(win_builder_t, NVNwindowBuilder);
--typedef struct { uint32_t magic; int32_t origin_ll, ntex, interval, next, crop[4], offscreen; NVNtexture *tex[4]; uint64_t presents, avail[4], pace, ticket[4], next_ticket[4]; int32_t nactive, follow, last_pres; void *pending_acq; } win_t;   // origin_ll: flip at window creation, or -1 without a builder device; ticket[i]: receipt of the most recent present of image i; next_ticket[i]: receipt of the first present after image i's most recent present (Horizon returns image i once that successor present has run); last_pres: idx + 1 of the most recent present (0 = none); nactive as in win_builder_t; follow: see nvn_pace_follow; pending_acq: deferred acquire wait not yet consumed
-+typedef struct { uint32_t magic; NVNdevice *dev; int32_t ntex, interval, next, crop[4], offscreen; NVNtexture *tex[4]; uint64_t presents, avail[4], pace, ticket[4], next_ticket[4]; int32_t nactive, follow, last_pres; void *pending_acq; } win_t;   // ticket[i]: receipt of the most recent present of image i; next_ticket[i]: receipt of the first present after image i's most recent present (Horizon returns image i once that successor present has run); last_pres: idx + 1 of the most recent present (0 = none); nactive as in win_builder_t; follow: see nvn_pace_follow; pending_acq: deferred acquire wait not yet consumed
 @@ -348,0 +349,4 @@ int mtl_has_window(void);
 +void mtl_mem_pressure_request(int tier, int reason);       // memory-pressure response (nvn_mtl.m): tier 1 / 2 and why (3 = the app's memory warning); trims at the next submission
 +void mtl_mem_pressure_tick(uint64_t frame);                 // every frame from the present thread: the headroom watermark every 30 frames
