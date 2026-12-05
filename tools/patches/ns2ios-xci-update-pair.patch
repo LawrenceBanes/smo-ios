@@ -1,0 +1,28 @@
+diff --git a/scripts/nxn_pack.py b/scripts/nxn_pack.py
+index 1e4c791..d78f5e0 100644
+--- a/scripts/nxn_pack.py
++++ b/scripts/nxn_pack.py
+@@ -2951,7 +2951,10 @@ def main():
+         # The game is identified by its own main.npdm, so nothing is scanned and nothing is probed.
+         apps = {dump['tid']: {'base': dump['base'], 'updates': dump['updates'], 'dump': True, 'all': [],
+                               'dlc': [(str(i), '', p) for i, p in dump['dlc'].items()]}}
+-    if not apps:
++    # A folder may contain only an update NSP plus the base cartridge. In that case
++    # scan_nsps() already created an app family, but it has no base yet; probe the
++    # XCI and merge it into that family instead of rejecting the valid pair.
++    if not apps or not any(fam['base'] for fam in apps.values()):
+         xcis = sorted(folder.glob('*.xci'))
+         if len(xcis) == 1:
+             # The only thing here is a cartridge dump, which carries nothing that identifies it without the keys: extract it
+@@ -2960,7 +2963,10 @@ def main():
+             nx = build_nx_extract(dotnet, probed, tools_dir)
+             tid = probe_xci(nx, keys, xcis[0], probed / 'extract', a.allow_damaged)
+             if tid:
+-                apps = {tid: {'base': xcis[0], 'updates': {}, 'dlc': [], 'all': [('base', 'v0', xcis[0])]}}
++                fam = apps.setdefault(tid, {'base': None, 'updates': {}, 'dlc': [], 'all': []})
++                if fam['base'] is None:
++                    fam['base'] = xcis[0]
++                    fam['all'].append(('base', 'v0', xcis[0]))
+     if not apps:
+         # 上面那行 warn 才是真因（文件坏了 / 密钥不对 / 读不出来）。这句只是收尾，别把损坏说成缺密钥。
+         die('no game could be identified in %s.\n'
