@@ -2,6 +2,8 @@
 set -euo pipefail
 root=${1:?usage: run_a16_texture_regressions.sh <patched ns2ios-shell source>}
 cd "$root"
+grep -Fq 'else if (nvn_bc_fallback_available())' dm/ios/Sources/main.m
+grep -Fq 'if (!g_dev.supportsBCTextureCompression && !nvn_bc_fallback_available())' dm/gfx/nvn/nvn_mtl.m
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
