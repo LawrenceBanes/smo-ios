@@ -31,11 +31,13 @@ def main() -> int:
     if dirty.returncode or dirty.stdout.strip():
         parser.error('scripts/nxn_pack.py has local changes; preserve them and apply the patch in a clean checkout')
     for patch in PATCHES:
-        check = git(root, 'apply', '--check', str(patch))
+        # The Linux packer patch uses zero-context hunks so this file stays
+        # clean under git diff --check; the pinned commit check above bounds it.
+        check = git(root, 'apply', '--unidiff-zero', '--check', str(patch))
         if check.returncode:
             parser.error(f'{patch.name}: the pinned packer no longer matches this patch: {check.stderr.strip()}')
     for patch in PATCHES:
-        applied = git(root, 'apply', str(patch))
+        applied = git(root, 'apply', '--unidiff-zero', str(patch))
         if applied.returncode:
             parser.error(f'{patch.name}: could not apply patch: {applied.stderr.strip()}')
     print(f'Applied the reviewed extraction and Linux Python fixes to ns2ios-shell {EXPECTED_COMMIT}.')

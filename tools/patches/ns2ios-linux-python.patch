@@ -1,37 +1,61 @@
+diff --git a/dm/gfx/tools/dmsh_build.py b/dm/gfx/tools/dmsh_build.py
+index 1c6397a..4faf516 100644
+--- a/dm/gfx/tools/dmsh_build.py
++++ b/dm/gfx/tools/dmsh_build.py
+@@ -196 +196,4 @@ def commit(key='', names=None):
+-        for p in staged: os.unlink(p)
++        # Concurrent finish workers may commit the same shared cache file.
++        for p in staged:
++            try: os.unlink(p)
++            except FileNotFoundError: pass
 diff --git a/scripts/nxn_pack.py b/scripts/nxn_pack.py
-index 1e4c791..5d38ffe 100644
+index 1e4c791..cd4587c 100644
 --- a/scripts/nxn_pack.py
 +++ b/scripts/nxn_pack.py
-@@ -2323,6 +2323,11 @@ def step_translate(pkg, work, xlate, iosout, tid, force=False, identity=None, la
-         fpy = translate_python(Path(xlate).parent)
-         if fpy: say('translating with the free-threaded interpreter (%s): the GIL is off, so the pool runs on %d threads at once'
-                     % (Path(fpy).parent.name, XLATE_JOBS))
+@@ -2325,0 +2326,5 @@ def step_translate(pkg, work, xlate, iosout, tid, force=False, identity=None, la
 +        translate_env = dict(os.environ, IOSOUT=iosout, XLATE=xlate, WORK=work, J=str(XLATE_JOBS),
 +                            DMSH_TARGETS='ios', DM_GAME=tid)
 +        # PYTHON_GIL=0 is valid only for the free-threaded Python selected above.
 +        # CPython's regular builds reject it at startup (Python 3.12/3.13).
 +        if fpy: translate_env['PYTHON_GIL'] = '0'
-         run([fpy or PY, nometal, GFX / 'dmsh_build.py', pkg, work / 'shader' / 'cache'],
-@@ -2332,8 +2337,7 @@ def step_translate(pkg, work, xlate, iosout, tid, force=False, identity=None, la
-             # comment calls that about half of the Metal work. Measured on Tears of the Kingdom: 17 034 ios vs 17 049 mac entries.
-             # dict(os.environ, ...): the child needs PATH (upstream's chain now spawns xcrun/metal by name, and the smoke
-             # pack on Windows died with WinError 2 because this was a bare dict) as well as SYSTEMROOT.
+@@ -2335,2 +2340 @@ def step_translate(pkg, work, xlate, iosout, tid, force=False, identity=None, la
 -            env=dict(os.environ, IOSOUT=iosout, XLATE=xlate, WORK=work, J=str(XLATE_JOBS), DMSH_TARGETS='ios',
 -                 DM_GAME=tid, PYTHON_GIL='0'),
 +            env=translate_env,
-             log=work / 'logs' / 'shaders.log', what='translating shaders to Metal source')
-diff --git a/dm/gfx/tools/dmsh_build.py b/dm/gfx/tools/dmsh_build.py
-index 1c6397a..b8daa44 100644
---- a/dm/gfx/tools/dmsh_build.py
-+++ b/dm/gfx/tools/dmsh_build.py
-@@ -193,7 +193,12 @@ def commit(key='', names=None):
-                 if n.startswith('.') or '.tmp' in n or not os.path.isfile(p): continue
-                 STORE.put_file(f'{STAGE}/{label}/{n}', p); staged.append(p)
-     if not STORE.full:
--        for p in staged: os.unlink(p)
-+        # Different finish workers can stage the same shared output path. The
-+        # cache transaction stores its bytes first; a peer may unlink the file
-+        # after that transaction and before this worker reaches its own unlink.
-+        for p in staged:
-+            try: os.unlink(p)
-+            except FileNotFoundError: pass
+@@ -2368 +2372,2 @@ def step_translate(pkg, work, xlate, iosout, tid, force=False, identity=None, la
+-    libs = sorted((p for p in iosout.glob('b-*') if p.is_dir()), key=lambda d: (d.stat().st_mtime, d.name)) if iosout.is_dir() else []
++    libs = sorted((p for p in iosout.glob('b-*') if p.is_dir() and cur and p.name == 'b-' + cur),
++                  key=lambda d: (d.stat().st_mtime, d.name)) if iosout.is_dir() else []
+@@ -2648 +2653,13 @@ def step_assemble(shell, stage, game, patched, mods, gdir, rows, name, version,
+-    if romfs.is_file():
++    if os.environ.get('NXN_EXTERNAL_ROMFS') == '1':
++        if not romfs.is_file(): die('external RomFS packaging requires a single romfs.img')
++        # The one-game Guest.framework route uses Documents/romfs.img. Embed the
++        # existing size/index identity so a different version is rejected at startup.
++        ident = subprocess.run([PY, DM / 'tools' / 'romfs_image.py', '--identity', romfs,
++                                name, os.environ.get('NXN_APP_VERSION', version.lstrip('vV')), version],
++                               capture_output=True, text=True, encoding='utf-8', errors='replace')
++        if ident.returncode or not ident.stdout.startswith('DMROMFSID1 '):
++            die('could not identify external RomFS: %s' % (ident.stderr.strip() or ident.stdout.strip()))
++        (A / 'romfs.id').write_text(ident.stdout.rstrip() + '\n', encoding='ascii')
++        say('RomFS identity embedded for version-matched Documents data')
++        say('RomFS remains external: %s (%.1f GB)' % (romfs, romfs.stat().st_size / 2**30))
++    elif romfs.is_file():
+@@ -2750 +2767 @@ def step_assemble(shell, stage, game, patched, mods, gdir, rows, name, version,
+-        pl['CFBundleIdentifier'] = 'org.nxnative.%016x' % int(tid, 16)
++        pl['CFBundleIdentifier'] = os.environ.get('NXN_BUNDLE_ID', 'org.nxnative.%016x' % int(tid, 16))
+@@ -2754,3 +2771,4 @@ def step_assemble(shell, stage, game, patched, mods, gdir, rows, name, version,
+-        pl['CFBundleShortVersionString'] = version.lstrip('vV')
+-        pl['CFBundleVersion'] = version
+-        pl['DMShowFPS'] = 'NO'
++        app_version = os.environ.get('NXN_APP_VERSION', version.lstrip('vV'))
++        pl['CFBundleShortVersionString'] = app_version
++        pl['CFBundleVersion'] = app_version
++        pl['DMShowFPS'] = 'YES' if os.environ.get('NXN_SHOW_FPS') == '1' else 'NO'
+@@ -3335,2 +3352,0 @@ def main():
+-        libs = sorted((p for p in iosout.glob('b-*') if p.is_dir()), key=lambda d: (d.stat().st_mtime, d.name)) \
+-            if iosout.is_dir() else []
+@@ -3338,0 +3355,3 @@ def main():
++        current = imgs[-1].stem if imgs else None
++        libs = sorted((p for p in iosout.glob('b-*') if p.is_dir() and (current is None or p.name == current)),
++                      key=lambda d: (d.stat().st_mtime, d.name)) if iosout.is_dir() else []

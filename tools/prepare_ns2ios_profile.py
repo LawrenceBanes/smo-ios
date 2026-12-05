@@ -23,6 +23,16 @@ def prepare(checkout: Path) -> Path:
         text = re.sub(r'^(#.*\n)*', lambda m: m.group(0) + BUILD + '\n', text, count=1)
     text = re.sub(r'^package\t.*$', 'package\tv0', text, flags=re.M)
     text = re.sub(r'^shader_versions\t.*$', 'shader_versions\tv0', text, flags=re.M)
+    # Match the selected iPhone 14 Pro Max profile and keep frame generation off
+    # for the first physical boot. These are pack-time profile values only.
+    for key, value in (('display_aspect', '466:215'), ('frame_generation', 'off')):
+        row = f'{key}\t{value}'
+        if re.search(rf'^{re.escape(key)}\t', text, flags=re.M):
+            text = re.sub(rf'^{re.escape(key)}\t.*$', row, text, flags=re.M)
+        elif 'pad_layout\tfull\n' in text:
+            text = text.replace('pad_layout\tfull\n', f'pad_layout\tfull\n{row}\n', 1)
+        else:
+            text = text.rstrip() + '\n' + row + '\n'
     profile.write_text(text)
     # Pipeline manifests are extracted from shader captures and are build-specific.
     # The 1.4.1 public profile's compressed manifest must not leak into a v0 build.

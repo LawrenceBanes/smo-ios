@@ -72,6 +72,8 @@ class WorkflowTests(unittest.TestCase):
             self.assertIn('build\tv0\t1.0.0\tmain=3ca12dfa', data)
             self.assertIn('package\tv0\n', data)
             self.assertIn('shader_versions\tv0\n', data)
+            self.assertIn('display_aspect\t466:215\n', data)
+            self.assertIn('frame_generation\toff\n', data)
             self.assertIn('name\tOdyssey', data)
             self.assertFalse((profile.parent / 'pso_manifest.tsv.gz').exists())
 
