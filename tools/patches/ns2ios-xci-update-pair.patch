@@ -1,5 +1,5 @@
 diff --git a/scripts/nxn_pack.py b/scripts/nxn_pack.py
-index 1e4c791..d78f5e0 100644
+index 1e4c791..08a2939 100644
 --- a/scripts/nxn_pack.py
 +++ b/scripts/nxn_pack.py
 @@ -2951,7 +2951,10 @@ def main():
@@ -26,3 +26,31 @@ index 1e4c791..d78f5e0 100644
      if not apps:
          # 上面那行 warn 才是真因（文件坏了 / 密钥不对 / 读不出来）。这句只是收尾，别把损坏说成缺密钥。
          die('no game could be identified in %s.\n'
+@@ -3001,7 +3007,6 @@ def main():
+     #
+     # A cartridge dump is the exception: it carries no version at all, so "the newest in the folder" means nothing there and
+     # the profile decides. That holds whether it was identified just now or by a title ID an earlier run recorded.
+-    is_dump = fam.get('dump', False) or fam['base'].suffix.lower() == '.xci'
+     upds = sorted(fam['updates'], key=lambda s: int(s[1:]) if s[1:].isdigit() else -1)
+     if fam.get('dump'):
+         # A dump names its versions outright (updates/<decimal>), so nothing is guessed and the profile's own `package`
+@@ -3010,8 +3015,8 @@ def main():
+         if pkg != 'v0' and pkg not in fam['updates']:
+             die('no update %s in %s (the dump has: %s)' % (pkg, folder, ', '.join(upds) if upds else 'only base/'))
+     else:
+-        pkg = a.package or (upds[-1] if upds else (one(rows, 'package', 'v0') if is_dump else 'v0'))
+-        if not is_dump and pkg != 'v0' and pkg not in fam['updates']:
++        pkg = a.package or (upds[-1] if upds else 'v0')
++        if pkg != 'v0' and pkg not in fam['updates']:
+             die('no update for %s in %s (the folder has: %s)'
+                 % (pkg, folder, ', '.join(upds) if upds else 'only the base game'))
+     if pkg == UNKNOWN_VER:
+@@ -3066,7 +3071,7 @@ def main():
+     (work / 'logs').mkdir(exist_ok=True)
+     keep_steps(work / 'logs' / 'steps.log')
+     KEEP_WORK[0] = bool(a.keep_work)
+-    if probed and (probed / 'extract').is_dir():
++    if probed and (probed / 'extract').is_dir() and picks.get(pkg, (None, None))[1] is None:
+         # the probe extraction is this version's extraction: move it in rather than unpack the same few GB again
+         dst = work / 'extract' / pkg
+         if not dst.exists():

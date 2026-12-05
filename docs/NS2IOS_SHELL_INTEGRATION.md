@@ -5,6 +5,7 @@
 - Odyssey fork baseline: `LawrenceBanes/smo-ios` feature branch `ns2ios-integration`.
 - Reference shell: [`xinerqu/ns2ios-shell`](https://github.com/xinerqu/ns2ios-shell), commit `de7abe77c390d177e8052594d9f2bef29b902637`, MIT.
 - Runtime used by that shell: [`seedds/nxnative`](https://github.com/seedds/nxnative), shell base commit `b8604e3ce1289f0343482a5a404e58edecbedf92`, MIT.
+- Odyssey 1.0.0 research: [`super-odyssey-pc-recomp`](https://github.com/Simon3Sarkis/super-odyssey-pc-recomp), commit `763aef805b0b62068ee7a2b29243882fcb28618a`, MIT; [`OdysseyDecomp`](https://github.com/MonsterDruide1/OdysseyDecomp), commit `696db2ff5ed558b053c753de420504b8682f24b0` (no license file found in the checkout; research only, no code copied); [`SMO-Exlaunch-Base`](https://github.com/CraftyBoss/SMO-Exlaunch-Base), commit `ae14c71c0b2be6687518e5492c4195328f43c553`, GPL-2.0.
 - The shell’s recorded build and packer compatibility is available in [public Actions run 47418697859](https://github.com/xinerqu/ns2ios-shell/actions/runs/47418697859). The run succeeded on the `xcode-27` Shell job and published a 22.6 MB `shell` artifact plus a separate Windows tools artifact. This is public game-free tooling, not a game build.
 
 ## Architecture reviewed
@@ -25,7 +26,11 @@ The reference profile lists Odyssey `0100000000010000`, update `v393216`, with m
 
 ## Local packer correction
 
-The reference packer failed to pair an XCI base with an update NSP: it only probed an XCI when no NSP family had been found, even when the update family had no base. `tools/patches/ns2ios-xci-update-pair.patch` fixes only that scanner behavior. It still runs the ordinary extraction, package, and integrity checks. Apply it only to the pinned clean checkout with:
+Two independent extraction defects were confirmed against a clean base-only extraction and an XCI + update extraction. First, an update NSP created a title family with no base, which prevented the scanner from probing and pairing the XCI. Second, after pairing, the packer reused that XCI probe extraction even when an update was selected, so it labelled the unpatched base modules as `v393216` and skipped the actual base + update merge. With no update package, it also selected the profile's update by default for an XCI.
+
+`tools/patches/ns2ios-xci-update-pair.patch` corrects the scanner, selects `v0` when no update is present, and only reuses a probe extraction for a base-only selection. Explicitly selecting a missing update still fails. The normal `nx_extract` merge and module integrity checks remain enabled. On the supplied inputs, the base-only extraction resolved to the known Odyssey 1.0.0 module identities (`main=3ca12dfaaf9c82da064d1698df79cda1`, `subsdk0=798c30e126697f2222cf843f78f5c140`, `sdk=ae34e75d02925f4417b24499ad80c394`), and the patched XCI + update extraction matched all three exact 1.4.1 hashes already registered by this port. Private input hashes and logs are kept in the local Mission 04 report.
+
+Apply the patch only to the pinned clean checkout with:
 
 ```sh
 python3 tools/apply_ns2ios_packer_patch.py /path/to/ns2ios-shell
@@ -39,9 +44,9 @@ The Apple Silicon CI job builds only the generic shell and redistributable tooli
 
 The public shell artifact was downloaded and inspected locally: it contains one app, placeholder resources and fonts, with no `Frameworks/Guest.framework`, RomFS, MSL, AOC, Odyssey title-ID paths, or game-bearing files. Its SHA-256 and the local input validation result stay in the private build record, not this public document.
 
-The reference packer extracted the supplied XCI + update as title `0100000000010000` at `v393216`. The Odyssey fork’s exact-build gate then rejected the merged modules because their build IDs do not match the three IDs registered for its 1.4.1 profile. The packer offers a derived-profile route for unregistered builds; it was stopped before rewriting completed or shader work began. That route is not accepted for this Odyssey build because it would drop the fork’s exact-build assumptions. No IPA was assembled and no game-derived output was uploaded.
+The earlier Mission 03 rejection was caused by the packer reusing the XCI probe extraction instead of applying the update; it was not evidence of a bad update or mismatched user input. After the extraction fix, the merged 1.4.1 modules pass this fork's registered exact-build hashes. Base-only 1.0.0 extraction is also identified correctly. This is extraction validation only: the Odyssey app still has no 1.0.0 game profile, shader tables, or verified runtime-hook mapping. No IPA has been built for either profile through the shell integration, and physical-device gameplay and SideStore entitlement preservation remain untested.
 
-The next required input is a base dump and 1.4.1 update whose merged `main`, `subsdk0`, and `sdk` match the Odyssey fork’s registered build IDs. Once supplied, the exact-build gate must pass before further integration or packaging. Physical-device gameplay and SideStore entitlement preservation remain untested.
+For the current 1.0.0 support boundary and the work still required before an IPA build, see [Odyssey 1.0.0 support status](ODYSSEY_100_SUPPORT.md).
 
 ## Increased Memory Limit and SideStore
 

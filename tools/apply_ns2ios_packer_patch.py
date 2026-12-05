@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply the reviewed XCI + update pairing fix to the pinned ns2ios-shell checkout."""
+"""Apply the reviewed XCI + update extraction fix to the pinned ns2ios-shell checkout."""
 from __future__ import annotations
 
 import argparse
@@ -33,7 +33,7 @@ def main() -> int:
     applied = git(root, 'apply', str(PATCH))
     if applied.returncode:
         parser.error('could not apply patch: ' + applied.stderr.strip())
-    print(f'Applied XCI + update pairing fix to ns2ios-shell {EXPECTED_COMMIT}.')
+    print(f'Applied XCI + update extraction fix to ns2ios-shell {EXPECTED_COMMIT}.')
     return 0
 
 
