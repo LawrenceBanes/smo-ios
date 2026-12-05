@@ -1,0 +1,203 @@
+name: Private unsigned IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-odyssey-ipa
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # The build runs only from the reviewed default branch. Inputs and outputs
+    # live in the user's private S3 bucket; no Actions artifact/cache is used.
+    if: github.ref == 'refs/heads/main'
+    runs-on: xcode-27
+    timeout-minutes: 360
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ${{ vars.ODYSSEY_AWS_REGION }}
+      PRIVATE_BUCKET: ${{ vars.ODYSSEY_S3_BUCKET }}
+      AWS_ROLE_ARN: ${{ secrets.ODYSSEY_AWS_ROLE_ARN }}
+      INPUT_PREFIX: smo-ios/inputs
+      RUN_PREFIX: smo-ios/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Check private storage configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$AWS_REGION" ] || [ -z "$PRIVATE_BUCKET" ] || [ -z "$AWS_ROLE_ARN" ]; then
+            echo 'Private S3 Actions variables and OIDC role secret must be configured first.'
+            exit 1
+          fi
+
+      - name: Select Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+
+      - name: Verify Apple Silicon and Xcode 27
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -s)" = Darwin
+          test "$(uname -m)" = arm64
+          xcodebuild -version
+          xcodebuild -version | grep -Eq '^Xcode 2[7-9]|^Xcode [3-9][0-9]'
+
+      - name: Install documented build dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew install python xcodegen spirv-cross zstd ffmpeg
+          brew install --cask dotnet-sdk
+          dotnet --list-sdks | cut -d. -f1 | grep -qx 10
+
+      - name: Install Python requirements
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          . .venv/bin/activate
+          python -m pip install --disable-pip-version-check -r requirements.txt
+
+      - name: Run upstream source checks and list device presets
+        shell: bash
+        run: |
+          set -euo pipefail
+          . .venv/bin/activate
+          python3 tools/check.py
+          python3 tools/odyssey.py --list-presets
+          python3 tools/odyssey.py --list-presets | grep -F 'iphone-14-pro-max'
+
+      - name: Request short-lived private storage access
+        id: storage
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.ODYSSEY_AWS_REGION }}
+
+      - name: Fetch private game inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          PRIVATE_DIR="$RUNNER_TEMP/smo-ios-private"
+          umask 077
+          mkdir -p "$PRIVATE_DIR/inputs" "$PRIVATE_DIR/work" "$PRIVATE_DIR/output"
+          if aws s3api head-object --bucket "$PRIVATE_BUCKET" --key "$INPUT_PREFIX/base.nsp" >/dev/null 2>&1; then
+            BASE_OBJECT="$INPUT_PREFIX/base.nsp"
+          elif aws s3api head-object --bucket "$PRIVATE_BUCKET" --key "$INPUT_PREFIX/base.xci" >/dev/null 2>&1; then
+            BASE_OBJECT="$INPUT_PREFIX/base.xci"
+          else
+            echo 'Private base game input was not found.'
+            exit 1
+          fi
+          aws s3 cp "s3://$PRIVATE_BUCKET/$BASE_OBJECT" "$PRIVATE_DIR/inputs/" --only-show-errors
+          aws s3 cp "s3://$PRIVATE_BUCKET/$INPUT_PREFIX/update-1.4.1.nsp" "$PRIVATE_DIR/inputs/" --only-show-errors
+          aws s3 cp "s3://$PRIVATE_BUCKET/$INPUT_PREFIX/prod.keys" "$PRIVATE_DIR/prod.keys" --only-show-errors
+          chmod 600 "$PRIVATE_DIR/prod.keys"
+
+      - name: Build the vanilla unsigned IPA
+        id: build
+        shell: bash
+        run: |
+          set -euo pipefail
+          PRIVATE_DIR="$RUNNER_TEMP/smo-ios-private"
+          IPA_PATH="$PRIVATE_DIR/output/SuperMarioOdyssey-iphone-14-pro-max-unsigned.ipa"
+          . .venv/bin/activate
+          set +e
+          python3 tools/odyssey.py \
+            --nsp-dir "$PRIVATE_DIR/inputs" \
+            --keys "$PRIVATE_DIR/prod.keys" \
+            --preset iphone-14-pro-max \
+            --bundle-id com.odyssey.ios \
+            --frame-generation off \
+            --show-fps \
+            --work "$PRIVATE_DIR/work" \
+            --output "$IPA_PATH" >"$PRIVATE_DIR/build.log" 2>&1
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo 'Private IPA build failed; detailed logs will be stored in the private bucket.'
+            exit "$status"
+          fi
+          test -s "$IPA_PATH"
+
+      - name: Verify and describe the IPA privately
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          PRIVATE_DIR="$RUNNER_TEMP/smo-ios-private"
+          IPA_PATH="$PRIVATE_DIR/output/SuperMarioOdyssey-iphone-14-pro-max-unsigned.ipa"
+          python3 - "$IPA_PATH" "$PRIVATE_DIR/receipt.txt" <<'PY'
+          import hashlib, pathlib, plistlib, stat, subprocess, sys, zipfile
+
+          ipa = pathlib.Path(sys.argv[1])
+          receipt = pathlib.Path(sys.argv[2])
+          with zipfile.ZipFile(ipa) as archive:
+              names = archive.namelist()
+              apps = sorted({name.split('/')[1] for name in names
+                             if name.startswith('Payload/') and len(name.split('/')) > 2
+                             and name.split('/')[1].endswith('.app')})
+              if len(apps) != 1:
+                  raise SystemExit('Expected exactly one app bundle in IPA')
+              app = apps[0]
+              info = plistlib.loads(archive.read(f'Payload/{app}/Info.plist'))
+              executable = info['CFBundleExecutable']
+              binary = f'Payload/{app}/{executable}'
+              if binary not in names:
+                  raise SystemExit('App executable is missing')
+              data = archive.read(binary)
+              binary_file = pathlib.Path(__import__('os').environ['PRIVATE_DIR']) / 'executable-check'
+              binary_file.write_bytes(data)
+              if 'arm64' not in subprocess.check_output(
+                      ['lipo', '-archs', str(binary_file)]).decode():
+                  raise SystemExit('Executable does not contain arm64')
+              if not any(name.startswith(f'Payload/{app}/romfs/') for name in names):
+                  raise SystemExit('Bundled game RomFS was not found')
+              if not any(name.startswith(f'Payload/{app}/msl/') for name in names):
+                  raise SystemExit('Bundled iOS shader libraries were not found')
+              if any(name.endswith('/embedded.mobileprovision') for name in names):
+                  raise SystemExit('Unsigned IPA unexpectedly contains a provisioning profile')
+              record = [
+                  f'Run: {__import__("os").environ["GITHUB_RUN_ID"]}',
+                  f'Commit: {__import__("os").environ["GITHUB_SHA"]}',
+                  f'Preset: iphone-14-pro-max (2796x1290 landscape)',
+                  f'Bundle ID: {info["CFBundleIdentifier"]}',
+                  f'App version: {info.get("CFBundleShortVersionString", "")}',
+                  f'IPA path: {ipa.name}',
+                  f'Bytes: {ipa.stat().st_size}',
+                  f'SHA-256: {hashlib.sha256(ipa.read_bytes()).hexdigest()}',
+                  f'ZIP entries: {len(names)}',
+                  f'Executable: {binary}',
+                  'Signing: unsigned build (CODE_SIGNING_ALLOWED=NO)',
+                  'Device gameplay: not tested',
+              ]
+              receipt.write_text('\n'.join(record) + '\n')
+          PY
+
+      - name: Store private IPA, receipt, and build log
+        if: always() && steps.storage.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          PRIVATE_DIR="$RUNNER_TEMP/smo-ios-private"
+          IPA_PATH="$PRIVATE_DIR/output/SuperMarioOdyssey-iphone-14-pro-max-unsigned.ipa"
+          aws s3 cp "$PRIVATE_DIR/build.log" "s3://$PRIVATE_BUCKET/$RUN_PREFIX/build.log" --only-show-errors || true
+          if [ -s "$IPA_PATH" ] && [ -s "$PRIVATE_DIR/receipt.txt" ]; then
+            aws s3 cp "$IPA_PATH" "s3://$PRIVATE_BUCKET/$RUN_PREFIX/SuperMarioOdyssey-iphone-14-pro-max-unsigned.ipa" --only-show-errors
+            aws s3 cp "$PRIVATE_DIR/receipt.txt" "s3://$PRIVATE_BUCKET/$RUN_PREFIX/receipt.txt" --only-show-errors
+          fi
+
+      - name: Remove private files from the runner
+        if: always()
+        shell: bash
+        run: rm -rf "$RUNNER_TEMP/smo-ios-private"
