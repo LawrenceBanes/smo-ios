@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 from odyssey import make_profile, parse_args
 from odyssey_assets import outside_repo, verify_extraction
-from prepare_ns2ios_profile import prepare as prepare_shell_profile
+from prepare_ns2ios_profile import DIAGNOSTIC_ENV, prepare as prepare_shell_profile
 from sign_install import MEMORY, CLOUD_ENV, CLOUD_IDS, check_ipa, validate_profile
 from audit_repo import inspect_entry, TOOL_PREFIX
 
@@ -76,6 +76,22 @@ class WorkflowTests(unittest.TestCase):
             self.assertIn('frame_generation\toff\n', data)
             self.assertIn('name\tOdyssey', data)
             self.assertFalse((profile.parent / 'pso_manifest.tsv.gz').exists())
+
+    def test_shell_profile_performance_diagnostics_are_opt_in_and_reversible(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            profile = root / 'dm/games/0100000000010000/game.tsv'
+            profile.parent.mkdir(parents=True)
+            (root / 'scripts').mkdir()
+            (root / 'scripts/nxn_pack.py').touch()
+            profile.write_text('# pinned profile\npackage\tv393216\n')
+            prepare_shell_profile(root, performance_diagnostics=True)
+            enabled = profile.read_text()
+            self.assertIn('diagnostic_env\t' + DIAGNOSTIC_ENV + '\n', enabled)
+            for key in ('DM_BOOTPROF=1', 'DM_SLOWFRAME=1', 'DM_MEMSTAT=memstat.tsv', 'DM_MEMSTAT_WALK=30'):
+                self.assertIn(key, enabled)
+            prepare_shell_profile(root)
+            self.assertNotIn('diagnostic_env\t', profile.read_text())
 
     def test_repository_and_symlinked_inputs_rejected(self):
         with self.assertRaises(ValueError):

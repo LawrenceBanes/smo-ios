@@ -7,7 +7,13 @@ on:
       - '.github/workflows/game-free-shell.yml'
       - 'docs/NS2IOS_SHELL_INTEGRATION.md'
       - 'docs/A16_TEXTURE_FALLBACK.md'
+      - 'docs/SMOOTH_SAILING_DIAGNOSTICS.md'
       - 'tools/patches/ns2ios-a16-bc-fallback.patch'
+      - 'tools/patches/ns2ios-m07-diagnostics.patch'
+      - 'tools/patches/ns2ios-linux-python.patch'
+      - 'tools/patches/ns2ios-xci-update-pair.patch'
+      - 'tools/prepare_ns2ios_profile.py'
+      - 'tests/test_workflow.py'
       - 'tools/tests/run_a16_texture_regressions.sh'
 permissions:
   contents: read
@@ -27,6 +33,9 @@ jobs:
         run: |
           git -C shell-source apply --unidiff-zero --check "$GITHUB_WORKSPACE/tools/patches/ns2ios-a16-bc-fallback.patch"
           git -C shell-source apply --unidiff-zero "$GITHUB_WORKSPACE/tools/patches/ns2ios-a16-bc-fallback.patch"
+          git -C shell-source apply --unidiff-zero --check "$GITHUB_WORKSPACE/tools/patches/ns2ios-m07-diagnostics.patch"
+          git -C shell-source apply --unidiff-zero "$GITHUB_WORKSPACE/tools/patches/ns2ios-m07-diagnostics.patch"
+          python3 "$GITHUB_WORKSPACE/tools/apply_ns2ios_packer_patch.py" shell-source
           bash "$GITHUB_WORKSPACE/tools/tests/run_a16_texture_regressions.sh" shell-source
       - name: Build unsigned shell with Xcode 27
         env:

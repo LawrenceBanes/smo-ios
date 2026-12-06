@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """Register Odyssey's exact v0 build in a pinned local ns2ios-shell checkout."""
+import argparse
 from pathlib import Path
 import re
-import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 TID = '0100000000010000'
 BUILD = 'build\tv0\t1.0.0\tmain=3ca12dfaaf9c82da064d1698df79cda1\tsubsdk0=798c30e126697f2222cf843f78f5c140\tsdk=ae34e75d02925f4417b24499ad80c394'
+DIAGNOSTIC_ENV = 'DM_BOOTPROF=1;DM_SLOWFRAME=1;DM_MEMSTAT=memstat.tsv;DM_MEMSTAT_WALK=30'
 
 
-def prepare(checkout: Path) -> Path:
+def prepare(checkout: Path, performance_diagnostics: bool = False) -> Path:
     checkout = checkout.expanduser().resolve()
     packer = checkout / 'scripts/nxn_pack.py'
     profile = checkout / 'dm/games' / TID / 'game.tsv'
@@ -33,6 +34,9 @@ def prepare(checkout: Path) -> Path:
             text = text.replace('pad_layout\tfull\n', f'pad_layout\tfull\n{row}\n', 1)
         else:
             text = text.rstrip() + '\n' + row + '\n'
+    text = re.sub(r'^diagnostic_env\t.*\n?', '', text, flags=re.M)
+    if performance_diagnostics:
+        text = text.rstrip() + '\ndiagnostic_env\t' + DIAGNOSTIC_ENV + '\n'
     profile.write_text(text)
     # Pipeline manifests are extracted from shader captures and are build-specific.
     # The 1.4.1 public profile's compressed manifest must not leak into a v0 build.
@@ -42,9 +46,12 @@ def prepare(checkout: Path) -> Path:
 
 
 if __name__ == '__main__':
-    if len(sys.argv) != 2:
-        raise SystemExit('usage: prepare_ns2ios_profile.py /path/to/pinned/ns2ios-shell')
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('checkout', type=Path, help='clean ns2ios-shell checkout at the pinned commit')
+    parser.add_argument('--performance-diagnostics', action='store_true',
+                        help='enable shader/pipeline and memory diagnostics in the local app profile')
+    args = parser.parse_args()
     try:
-        print(prepare(Path(sys.argv[1])))
+        print(prepare(args.checkout, args.performance_diagnostics))
     except (OSError, ValueError) as error:
         raise SystemExit(f'profile preparation stopped: {error}')

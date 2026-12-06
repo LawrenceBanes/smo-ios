@@ -1,0 +1,24 @@
+diff --git a/dm/ios/Sources/player_env.h b/dm/ios/Sources/player_env.h
+--- a/dm/ios/Sources/player_env.h
++++ b/dm/ios/Sources/player_env.h
+@@ -12 +12 @@
+-    static const char *const names[]={"DM_CTL","DM_KEYS","DM_KBD","DM_DETCLOCK","DM_SLOWFRAME","DM_PROBE","DM_MSL_DIR"};
++    static const char *const names[]={"DM_CTL","DM_KEYS","DM_KBD","DM_DETCLOCK","DM_SLOWFRAME","DM_PROBE","DM_MSL_DIR","DM_BOOTPROF","DM_MEMSTAT","DM_MEMSTAT_WALK","DM_MEMSTAT_DUMP"};
+diff --git a/dm/gfx/nvn/nvn_mtl.m b/dm/gfx/nvn/nvn_mtl.m
+--- a/dm/gfx/nvn/nvn_mtl.m
++++ b/dm/gfx/nvn/nvn_mtl.m
+@@ -3910 +3910 @@
+-static int bootprof(void) { static int v = -1; if (v < 0) v = getenv("DM_BOOTPROF") != NULL; return v; }
++static int bootprof(void) { static int v = -1; if (v < 0) { const char *e = getenv("DM_BOOTPROF"); v = e && *e && strcmp(e, "0") && strcmp(e, "off"); } return v; }
+diff --git a/dm/gfx/nvn/hle_nvn.c b/dm/gfx/nvn/hle_nvn.c
+--- a/dm/gfx/nvn/hle_nvn.c
++++ b/dm/gfx/nvn/hle_nvn.c
+@@ -2979 +2979 @@
+-static int slow_on(void) { if (g_slow < 0) g_slow = getenv("DM_SLOWFRAME") != NULL; return g_slow; }
++static int slow_on(void) { if (g_slow < 0) { const char *e = getenv("DM_SLOWFRAME"); g_slow = e && *e && strcmp(e, "0") && strcmp(e, "off"); } return g_slow; }
+diff --git a/dm/host/memstat.m b/dm/host/memstat.m
+--- a/dm/host/memstat.m
++++ b/dm/host/memstat.m
+@@ -281 +281 @@
+-    if (!p || !*p) return;
++    if (!p || !*p || !strcmp(p, "0") || !strcmp(p, "off")) return;

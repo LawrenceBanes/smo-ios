@@ -52,10 +52,30 @@ index 1e4c791..cd4587c 100644
 +        pl['CFBundleShortVersionString'] = app_version
 +        pl['CFBundleVersion'] = app_version
 +        pl['DMShowFPS'] = 'YES' if os.environ.get('NXN_SHOW_FPS') == '1' else 'NO'
-@@ -3335,2 +3352,0 @@ def main():
+@@ -3334,5 +3351,6 @@ def main():
+         lap('translate shaders')
 -        libs = sorted((p for p in iosout.glob('b-*') if p.is_dir()), key=lambda d: (d.stat().st_mtime, d.name)) \
 -            if iosout.is_dir() else []
-@@ -3338,0 +3355,3 @@ def main():
+         imgs = sorted((p for p in iosout.glob('b-*.img') if p.is_file()), key=lambda d: (d.stat().st_mtime, d.name)) \
+             if iosout.is_dir() else []
 +        current = imgs[-1].stem if imgs else None
 +        libs = sorted((p for p in iosout.glob('b-*') if p.is_dir() and (current is None or p.name == current)),
 +                      key=lambda d: (d.stat().st_mtime, d.name)) if iosout.is_dir() else []
+
+diff --git a/scripts/nxn_pack.py b/scripts/nxn_pack.py
+--- a/scripts/nxn_pack.py
++++ b/scripts/nxn_pack.py
+@@ -2534,4 +2534,13 @@ def env_for(rows, gdir=None):
+     pl = one(rows, 'pad_layout')
+     if pl and pl.strip() in ('simple', 'full', 'touch'):
+         lines.append('DM_PAD_LAYOUT=%d' % ('simple', 'full', 'touch').index(pl.strip()))
++    # Optional diagnostics are packager-owned and limited to the keys used by the
++    # Mission 07 hardware investigation; they do not affect game behavior.
++    for pair in one(rows, 'diagnostic_env').split(';'):
++        key, sep, value = pair.partition('=')
++        if not pair:
++            continue
++        if not sep or key not in {'DM_BOOTPROF', 'DM_SLOWFRAME', 'DM_MEMSTAT', 'DM_MEMSTAT_WALK', 'DM_MEMSTAT_DUMP'} or not value.strip():
++            die('invalid diagnostic_env entry in game profile: %s' % pair)
++        lines.append('%s=%s' % (key, value.strip()))
+     return lines
