@@ -10,7 +10,7 @@ grep -Fq 'DM_SLOWFRAME' scripts/nxn_pack.py
 grep -Fq 'strcmp(e, "off")' dm/gfx/nvn/nvn_mtl.m
 grep -Fq 'strcmp(e, "off")' dm/gfx/nvn/hle_nvn.c
 grep -Fq 'strcmp(p, "off")' dm/host/memstat.m
-PYTHONPATH="$root/scripts:$root/dm/tools" python3 - <<'PY'
+PYTHONPATH="$PWD/scripts:$PWD/dm/tools" python3 - <<'PY'
 import nxn_pack
 rows = {'diagnostic_env': ['DM_BOOTPROF=1;DM_SLOWFRAME=1;DM_MEMSTAT=memstat.tsv;DM_MEMSTAT_WALK=30']}
 assert nxn_pack.env_for(rows) == [
